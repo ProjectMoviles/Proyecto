@@ -16,8 +16,15 @@ import com.example.appmedianoche.domain.model.Dish
 import com.example.appmedianoche.domain.model.DishType
 import com.example.appmedianoche.util.EXTRA_MESSAGE_ID
 import com.example.appmedianoche.viewmodel.DishViewModel
+import com.example.appmedianoche.util.Util
+import androidx.activity.viewModels
+import androidx.lifecycle.lifecycleScope
+import kotlinx.coroutines.launch
+import java.time.LocalDate
 
 class DishFormActivity : AppCompatActivity() {
+
+    private val dishViewModel: DishViewModel by viewModels { DishViewModel.Factory(application) }
 
     private lateinit var tvDishNewTitle: TextView
     private lateinit var etDishName: EditText
@@ -85,19 +92,22 @@ class DishFormActivity : AppCompatActivity() {
     }
 
     private fun loadDish(id: String) {
-        val dish = DishViewModel.getDishesById(id)
-        if (dish == null) {
-            Toast.makeText(this, getString(R.string.msg_not_found), Toast.LENGTH_LONG).show()
-            return
-        }
-        currentDish = dish
         isEditMode = true
         tvDishNewTitle.text = getString(R.string.dish_edit_title)
-        etDishName.setText(dish.name)
-        etDishPlace.setText(dish.placeId)
-        etDishPrice.setText(dish.price.toString())
-        spDishTypeOptions.setSelection(dish.type.ordinal)
-        selectRarity(dish.rarityLevel)
+        lifecycleScope.launch {
+            val dish = dishViewModel.getDishById(id)
+            if (dish == null) {
+                Toast.makeText(this@DishFormActivity, getString(R.string.msg_not_found), Toast.LENGTH_LONG).show()
+                finish()
+                return@launch
+            }
+            currentDish = dish
+            etDishName.setText(dish.name)
+            etDishPlace.setText(dishViewModel.getPlaceById(dish.placeId)?.name.orEmpty())
+            etDishPrice.setText(dish.price.toString())
+            spDishTypeOptions.setSelection(dish.type.ordinal)
+            selectRarity(dish.rarityLevel)
+        }
     }
 
     private fun isValidationData(): Boolean {
@@ -119,33 +129,22 @@ class DishFormActivity : AppCompatActivity() {
         }
     }
 
-    private fun buildDish(
-        id: String,
-        deliciousScore: Double,
-        description: String,
-        photoUri: String?
-    ): Dish {
+    private fun buildDish(): Dish {
         return Dish(
-            id,
-            etDishName.text.toString().trim(),
-            etDishPlace.text.toString().trim(),
-            etDishPrice.text.toString().trim().toInt(),
-            DishType.values()[spDishTypeOptions.selectedItemPosition],
-            rarityLevel,
-            deliciousScore,
-            description,
-            photoUri
+            id = if (isEditMode) currentDish.id else Util.newId(),
+            name = etDishName.text.toString().trim(),
+            placeId = "", // the ViewModel sets the id of the place
+            price = etDishPrice.text.toString().trim().toInt(),
+            type = DishType.values()[spDishTypeOptions.selectedItemPosition],
+            rarityLevel = rarityLevel,
+            description = if (isEditMode) currentDish.description else "",
+            photoPath = if (isEditMode) currentDish.photoPath else null,
+            createdAt = if (isEditMode) currentDish.createdAt else LocalDate.now()
         )
     }
 
     private fun createDish() {
-        try {
-            DishViewModel.createDish(buildDish(DishViewModel.getNextId(), 0.0, "", null))
-            Toast.makeText(this, getString(R.string.msg_save_success), Toast.LENGTH_LONG).show()
-            finish()
-        } catch (e: Exception) {
-            Toast.makeText(this, e.message.toString(), Toast.LENGTH_LONG).show()
-        }
+        storeDish()
     }
 
     private fun showUpdateDialog() {
@@ -160,21 +159,22 @@ class DishFormActivity : AppCompatActivity() {
     }
 
     private fun updateDish() {
-        try {
-            DishViewModel.updateDish(
-                buildDish(
-                    currentDish.id,
-                    currentDish.deliciousScore,
-                    currentDish.description,
-                    currentDish.photoUri
-                )
-            )
-            Toast.makeText(this, getString(R.string.msg_save_success), Toast.LENGTH_LONG).show()
-            finish()
-        } catch (e: Exception) {
-            Toast.makeText(this, e.message.toString(), Toast.LENGTH_LONG).show()
-        }
+        // Avoids saving before the dish has been loaded
+        if (::currentDish.isInitialized) storeDish()
     }
 
-
+    private fun storeDish() {
+        dishViewModel.saveDish(
+            dish = buildDish(),
+            placeName = etDishPlace.text.toString().trim(),
+            latitude = null,
+            longitude = null,
+            isEdit = isEditMode,
+            onComplete = {
+                Toast.makeText(this, getString(R.string.msg_save_success), Toast.LENGTH_LONG).show()
+                finish()
+            },
+            onError = { message -> Toast.makeText(this, message, Toast.LENGTH_LONG).show() }
+        )
+    }
 }

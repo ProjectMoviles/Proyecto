@@ -1,65 +1,109 @@
 package com.example.appmedianoche.viewmodel
 
-import android.R
+import android.app.Application
+import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.ViewModel
-import com.example.appmedianoche.data.memory.DishMemoryManager
+import androidx.lifecycle.ViewModelProvider
+import androidx.lifecycle.viewModelScope
+import com.example.appmedianoche.AntojitosApp
 import com.example.appmedianoche.domain.model.Dish
+import com.example.appmedianoche.domain.model.DishSummary
 import com.example.appmedianoche.domain.model.DishType
+import com.example.appmedianoche.domain.model.Place
 import com.example.appmedianoche.domain.repository.IDishRepository
+import com.example.appmedianoche.domain.repository.IPlaceRepository
+import com.example.appmedianoche.util.Util
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.launch
 
+class DishViewModel(application: Application) : AndroidViewModel(application) {
 
-class DishViewModel : ViewModel() {
+    private val dishRepository: IDishRepository =
+        (application as AntojitosApp).dishRepository
+    private val placeRepository: IPlaceRepository =
+        (application as AntojitosApp).placeRepository
 
-    companion object{
-        private var repository: IDishRepository = DishMemoryManager()
-        private var nextId: Int =1
+    val dishes: StateFlow<List<DishSummary>> = dishRepository.getDishSummaries()
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
-        fun getNextId(): String{
-        val id =nextId
-        nextId++
-        return id.toString()
-        }
+    val votedDishes: StateFlow<List<DishSummary>> = dishRepository.getVotedDishSummaries()
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
-        fun getDishes(): List<Dish> = repository.getDishes()
+    fun observeDish(id: String): Flow<DishSummary?> = dishRepository.getDishSummary(id)
 
-        fun getDishesById(id: String): Dish? = repository.getById(id)
+    suspend fun getDishById(id: String): Dish? = dishRepository.getById(id)
 
-        fun filterDishes(
-            query: String = "",
-            minRarity: Int = 1,
-            maxPrice: Int? = null,
-            type: DishType? = null,
-            minRating: Double = 0.0
-        ): List<Dish> {
-            return repository.getDishes().filter { dish ->
-                (dish.name.contains(query, ignoreCase = true) ||
-                        dish.placeId.contains(query, ignoreCase = true)) &&
-                        dish.rarityLevel >= minRarity &&
-                        (maxPrice == null || dish.price <= maxPrice) &&
-                        (type == null || dish.type == type) &&
-                        dish.deliciousScore >= minRating
+    suspend fun getPlaceById(id: String): Place? = placeRepository.getById(id)
+
+    fun saveDish(
+        dish: Dish,
+        placeName: String,
+        latitude: Double?,
+        longitude: Double?,
+        isEdit: Boolean,
+        onComplete: () -> Unit,
+        onError: (String) -> Unit
+    ) {
+        viewModelScope.launch {
+            try {
+                val existing = placeRepository.findByName(placeName)
+                val place = if (existing != null) {
+                    val updated = existing.copy(
+                        latitude = latitude ?: existing.latitude,
+                        longitude = longitude ?: existing.longitude
+                    )
+                    if (updated != existing) placeRepository.updatePlace(updated)
+                    updated
+                } else {
+                    val created = Place(Util.newId(), placeName.trim(), latitude, longitude)
+                    placeRepository.addPlace(created)
+                    created
+                }
+                val toSave = dish.copy(placeId = place.id)
+                if (isEdit) dishRepository.updateDish(toSave) else dishRepository.addDish(toSave)
+                onComplete()
+            } catch (e: Exception) {
+                onError(e.message ?: "Unexpected error")
             }
         }
+    }
 
-        fun createDish(dish: Dish){
-            if (repository.getById(dish.id)== null)
-                repository.addDish(dish)
-            else
-                throw Exception("The dish is duplicated. Please add a new one")
+    fun removeDish(id: String, onComplete: () -> Unit) {
+        viewModelScope.launch {
+            dishRepository.deleteDish(id)
+            onComplete()
         }
+    }
 
-        fun updateDish(dish: Dish){
-            if (repository.getById(dish.id) != null)
-                repository.updateDish(dish)
-            else
-                throw Exception("It's not possible to update because it does not exist")
+    fun filterDishes(
+        source: List<DishSummary>,
+        query: String = "",
+        minRarity: Int = 1,
+        maxPrice: Int? = null,
+        type: DishType? = null,
+        minScore: Double = 0.0
+    ): List<DishSummary> {
+        return source.filter { item ->
+            (item.dish.name.contains(query, ignoreCase = true) ||
+                    item.place.name.contains(query, ignoreCase = true)) &&
+                    item.dish.rarityLevel >= minRarity &&
+                    (maxPrice == null || item.dish.price <= maxPrice) &&
+                    (type == null || item.dish.type == type) &&
+                    item.averageScore >= minScore
         }
+    }
 
-        fun deleteDish(id: String){
-            if (repository.getById(id) != null)
-                repository.deleteDish(id)
-            else
-                throw Exception("It's not possible to delete the dish because it does not exist.")
+    class Factory(private val application: Application) : ViewModelProvider.Factory {
+        @Suppress("UNCHECKED_CAST")
+        override fun <T : ViewModel> create(modelClass: Class<T>): T {
+            if (modelClass.isAssignableFrom(DishViewModel::class.java)) {
+                return DishViewModel(application) as T
+            } else {
+                throw IllegalArgumentException("Unknown ViewModel class")
+            }
         }
     }
 }

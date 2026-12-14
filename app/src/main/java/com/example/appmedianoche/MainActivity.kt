@@ -14,7 +14,13 @@ import androidx.core.view.WindowInsetsCompat
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
 import com.example.appmedianoche.domain.model.Dish
+import com.example.appmedianoche.domain.model.DishSummary
 import com.example.appmedianoche.domain.model.DishType
+import androidx.activity.viewModels
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.lifecycleScope
+import androidx.lifecycle.repeatOnLifecycle
+import kotlinx.coroutines.launch
 import com.example.appmedianoche.util.EXTRA_MESSAGE_ID
 import com.example.appmedianoche.util.Util
 import com.example.appmedianoche.viewmodel.DishViewModel
@@ -22,6 +28,9 @@ import android.text.Editable
 import android.text.TextWatcher
 
 class MainActivity : AppCompatActivity(), OnItemClickListener {
+
+    private val dishViewModel: DishViewModel by viewModels { DishViewModel.Factory(application) }
+    private var allDishes: List<DishSummary> = emptyList()
 
     private lateinit var etDishSearch: EditText
     private lateinit var tvDishCount: TextView
@@ -101,11 +110,20 @@ class MainActivity : AppCompatActivity(), OnItemClickListener {
         btnFilterRating.setOnClickListener(View.OnClickListener { view ->
             showRatingFilter()
         })
+
+        observeDishes()
     }
 
-    override fun onResume(){
-        super.onResume()
-        searchDishes()
+    // Receives the dishes from the database every time they change
+    private fun observeDishes() {
+        lifecycleScope.launch {
+            repeatOnLifecycle(Lifecycle.State.STARTED) {
+                dishViewModel.dishes.collect { list ->
+                    allDishes = list
+                    searchDishes()
+                }
+            }
+        }
     }
 
     override fun OnItemClick(dish: Dish){
@@ -115,7 +133,8 @@ class MainActivity : AppCompatActivity(), OnItemClickListener {
     private fun searchDishes(){
         val query = etDishSearch.text.toString().trim()
         showDishes(
-            DishViewModel.filterDishes(
+            dishViewModel.filterDishes(
+                allDishes,
                 query,
                 minRarity,
                 maxPrice,
@@ -126,7 +145,7 @@ class MainActivity : AppCompatActivity(), OnItemClickListener {
         updateFilterButtons()
     }
 
-    private fun showDishes(dishes: List<Dish>){
+    private fun showDishes(dishes: List<DishSummary>){
         rvDishList.adapter = DishListAdapter(dishes,this)
         tvDishCount.text = dishes.size.toString() + " " + getString(R.string.dish_count)
     }
