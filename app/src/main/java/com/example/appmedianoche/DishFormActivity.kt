@@ -33,6 +33,7 @@ class DishFormActivity : AppCompatActivity() {
     private lateinit var spDishTypeOptions: Spinner
     private lateinit var rarityButtons: List<Button>
     private lateinit var currentDish: Dish
+    private lateinit var btnDelete: Button
     private var isEditMode = false
     private var rarityLevel = 0
 
@@ -62,6 +63,7 @@ class DishFormActivity : AppCompatActivity() {
 
         val btnSave = findViewById<Button>(R.id.btnSave)
         val btnCancel = findViewById<Button>(R.id.btnCancel)
+        btnDelete = findViewById<Button>(R.id.btnDelete)
 
         btnRarity1.setOnClickListener(View.OnClickListener { view -> selectRarity(1) })
         btnRarity2.setOnClickListener(View.OnClickListener { view -> selectRarity(2) })
@@ -75,6 +77,10 @@ class DishFormActivity : AppCompatActivity() {
 
         btnCancel.setOnClickListener(View.OnClickListener { view ->
             finish()
+        })
+
+        btnDelete.setOnClickListener(View.OnClickListener { view ->
+            confirmDelete()
         })
 
         // If the screen was opened with a dish id, it works in edit mode
@@ -93,6 +99,7 @@ class DishFormActivity : AppCompatActivity() {
 
     private fun loadDish(id: String) {
         isEditMode = true
+        btnDelete.visibility = View.VISIBLE
         tvDishNewTitle.text = getString(R.string.dish_edit_title)
         lifecycleScope.launch {
             val dish = dishViewModel.getDishById(id)
@@ -161,6 +168,23 @@ class DishFormActivity : AppCompatActivity() {
     private fun updateDish() {
         // Avoids saving before the dish has been loaded
         if (::currentDish.isInitialized) storeDish()
+    }
+
+    private fun confirmDelete() {
+        // Avoids deleting before the dish has been loaded
+        if (!::currentDish.isInitialized) return
+        AlertDialog.Builder(this)
+            .setTitle(getString(R.string.dialog_delete_title))
+            .setMessage(getString(R.string.dialog_delete_message))
+            .setNegativeButton(getString(R.string.btn_cancel), null)
+            .setPositiveButton(getString(R.string.btn_delete)) { _, _ ->
+                dishViewModel.removeDish(currentDish.id) {
+                    Toast.makeText(this, getString(R.string.msg_delete_success),
+                        Toast.LENGTH_LONG).show()
+                    finish()
+                }
+            }
+            .show()
     }
 
     private fun storeDish() {
